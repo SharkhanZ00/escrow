@@ -1,15 +1,15 @@
 [package]
 name = "escrow-sharkhan"
 description = "Pet escrow project to try out TONs Tolk and acton"
-version = "0.1.0"
+version = "0.0.0"
 license = "MIT"
 
 [toolchain]
 acton = "1.2.1"
 
-[contracts.Empty]
-display-name = "Empty"
-src = "contracts/Empty.tolk"
+[contracts.Escrow]
+display-name = "Escrow"
+src = "contracts/Escrow.tolk"
 depends = []
 
 [test]
