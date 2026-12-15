@@ -9,7 +9,7 @@ acton = "1.2.1"
 
 [contracts.Escrow]
 display-name = "Escrow"
-src = "contracts/Escrow.tolk"
+src = "contracts/escrow.tolk"
 depends = []
 
 [test]
