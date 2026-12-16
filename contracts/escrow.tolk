@@ -47,13 +47,6 @@ get fun feesAccumulated(): coins { return Storage.load().fees_acc; }
 get fun arbiterAddress(): address { return Storage.load().arbiter; }
 get fun treasuryAddress(): address { return Storage.load().treasury; }
 
-/*get fun getDeal(id: uint32): Deal? {
-    val storage = Storage.load();
-    val cellOpt = udictGetRef(storage.deals, id);
-    if (cellOpt == null) { return null; }
-    return Deal.fromCell(cellOpt!);
-}*/
-
 fun onInternalMessage(in: InMessage) {
 
     if (in.body.isEmpty()) {
