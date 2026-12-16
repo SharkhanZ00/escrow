@@ -1,0 +1,15 @@
+;; ============================================================
+;; TON Multi-Escrow — TL-B schema, frame 1/N
+;; ============================================================
+
+create_deal#00000001 query_id:uint64 recipient:MsgAddressInt deadline:uint32 = EscrowInMsg;
+confirm#00000002 deal_id:uint32 = EscrowInMsg;
+claim_after_deadline#00000003 deal_id:uint32 = EscrowInMsg;
+refund_request#00000004 deal_id:uint32 = EscrowInMsg;
+refund_confirm#00000005 deal_id:uint32 = EscrowInMsg;
+dispute#00000006 deal_id:uint32 = EscrowInMsg;
+arbitrate#00000007 deal_id:uint32 decision:uint8 = EscrowInMsg;
+dispute_auto_resolve#00000008 deal_id:uint32 = EscrowInMsg;
+withdraw_fees#00000009 = EscrowInMsg;
+
+create_deal_response#0000000A query_id:uint64 deal_id:uint32 = EscrowOutMsg;
