@@ -40,6 +40,7 @@ contract Escrow {
     version: "0.1"
     description: "Escrow: deposit, confirm, claim, refund, dispute, arbitrate"
     storage: Storage
+    incomingMessages: IncomingMessages
 }
 
 get fun dealCount(): uint32 { return Storage.load().deal_counter; }

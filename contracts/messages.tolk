@@ -3,7 +3,6 @@ struct (0x00000001) CreateDeal {
     query_id: uint64,
     recipient: address,
     deadline: uint32,
-    amount: coins,
 }
 
 struct (0x00000002) EscrowConfirm {
