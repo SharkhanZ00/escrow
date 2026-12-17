@@ -16,6 +16,7 @@ struct Deal {
     fee: coins,
     state: uint8,
     deadline: uint32,
+    refund_spin: bool,
 }
 
 struct Storage {
@@ -93,6 +94,7 @@ fun Storage.handleCreateDeal(mutate self, msg: CreateDeal, value: coins, sender:
         fee: fee,
         state: STATE_ACTIVE,
         deadline: msg.deadline,
+        refund_spin: false,
     };
     self.deals.set(deal_id, deal);
 
@@ -156,11 +158,12 @@ fun Storage.handleRefundRequest(mutate self, op: RefundRequest, sender: address)
 
     var deal = self.getDealOrThrow(op.deal_id);
 
-    assert( deal.recipient == sender ) throw NOT_RECIPIENT_IN_REQUEST;
+    assert( deal.recipient == sender || deal.sender == sender  ) throw NOT_RECIPIENT_IN_REQUEST;
     assert( deal.state == STATE_ACTIVE ) throw DEAL_IS_NOT_ACTIVE;
     assert( deal.deadline > blockchain.now() ) throw DEAL_WAITS_CONFIRM;
 
     deal.state = STATE_REFUND_REQUESTED;
+    deal.refund_spin = deal.recipient == sender;
     self.deals.set(op.deal_id, deal);
 
     val claim = createMessage({
@@ -176,7 +179,7 @@ fun Storage.handleRefundConfirm(mutate self, op: RefundConfirm, sender: address)
 
     var deal = self.getDealOrThrow(op.deal_id);
 
-    assert( deal.sender == sender ) throw NOT_SENDER_IN_CONFIRM;
+    assert( ( deal.refund_spin == false && deal.sender == sender ) || ( deal.refund_spin == true && deal.recipient == sender ) ) throw NOT_SENDER_IN_CONFIRM;
     assert( deal.state == STATE_REFUND_REQUESTED ) throw DEAL_IS_NOT_ACTIVE;
 
     self.fees_acc += deal.fee;
