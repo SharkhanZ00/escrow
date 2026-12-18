@@ -292,3 +292,354 @@ get fun `test claim declined while deal is alive`() {
 
     invalidDeadlines<ClaimAfterDeadline>( ClaimAfterDeadline { deal_id: 0, }, escrow, alice, [ blockchain.now(), blockchain.now() + 30 ], DEAL_WAITS_CONFIRM );
 }
+
+fun helpRequestRefund(escrow: Escrow, alice: Treasury, bob: Treasury ) {
+    val requestRefund = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   escrow.address,
+        body:   RefundRequest {
+            deal_id: 0,
+        },
+    });
+
+    val res1 = net.send(alice.address, requestRefund);
+    expect(res1).toHaveSuccessfulTx({ to: escrow.address });
+
+    val response = res1.findTransaction({
+        from: escrow.address,
+        to: bob.address,
+    });
+    expect(response).toBeNotNull();
+}
+
+fun testRefundPassBySpin(escrow: Escrow, spin: array<Treasury>, alice: Treasury) {
+
+    helpRequestRefund( escrow, spin.get(0), spin.get(1) );
+
+    val confirmRefund = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   escrow.address,
+        body:   RefundConfirm {
+            deal_id: 0,
+        },
+    });
+
+    val before = testing.getAccountBalance(alice.address);
+
+    val res2 = net.send(spin.get(1).address, confirmRefund);
+    expect(res2).toHaveSuccessfulTx({ to: escrow.address });
+
+    val after = testing.getAccountBalance(alice.address);
+    expect(after).toBeGreater(before + grams("1") - grams("0.1"));
+}
+
+get fun `test refund (spin A) pass`() {
+    val (escrow, _, _, _treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    testRefundPassBySpin(escrow, [bob, alice], alice );
+}
+
+get fun `test refund (spin B) pass`() {
+    val (escrow, _, _, _treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    testRefundPassBySpin(escrow, [alice, bob], alice );
+}
+
+get fun `test wrong refund requestor`() {
+    val (escrow, _, _, treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    invalidAddressee<RefundRequest>( RefundRequest { deal_id: 0, }, escrow, [ treasury ], NOT_RECIPIENT_IN_REQUEST )
+}
+
+get fun `test not active deal can not requested for refund`() {
+    val (escrow, _, _, treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    checkVsDispute<RefundRequest>( RefundRequest { deal_id: 0, }, escrow, alice );
+}
+
+get fun `test deadline exceeded on request refund`() {
+    val (escrow, _, _, treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    invalidDeadlines<RefundRequest>( RefundRequest { deal_id: 0, }, escrow, alice, [ blockchain.now() + 3601, blockchain.now() + 36000 ], DEAL_FIRED );
+}
+
+get fun `test wrong refund confirmator`() {
+    val (escrow, _, _, treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    helpRequestRefund(escrow, alice, bob);
+
+    invalidAddressee<RefundConfirm>( RefundConfirm { deal_id: 0, }, escrow, [ treasury, alice ], NOT_SENDER_IN_CONFIRM )
+}
+
+get fun `test not requested for refund deal can not confimed`() {
+    val (escrow, _, _, treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    val confirmRefund = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   escrow.address,
+        body:   RefundConfirm {
+            deal_id: 0,
+        },
+    });
+
+    val res2 = net.send(bob.address, confirmRefund);
+    expect(res2).toHaveFailedTx({exitCode: DEAL_IS_NOT_ACTIVE,});
+
+    val res3 = net.send(alice.address, confirmRefund);
+    expect(res3).toHaveFailedTx({exitCode: DEAL_IS_NOT_ACTIVE,});
+
+}
+
+fun sendDispute(escrow: Escrow, sender: Treasury): SendResultList {
+    val dispute = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   escrow.address,
+        body:   Dispute { deal_id: 0 },
+    });
+
+    return net.send(sender.address, dispute);
+}
+
+fun sendAutoResolve(escrow: Escrow, sender: Treasury): SendResultList {
+    val autoResolve = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   escrow.address,
+        body:   DisputeAutoResolve { deal_id: 0 },
+    });
+
+    return net.send(sender.address, autoResolve);
+}
+
+get fun `test dispute pass`() {
+    val (escrow, _, arbiter, _treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    sendDispute(escrow, alice);
+
+    val arbitrate = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   escrow.address,
+        body:   Arbitrate { deal_id: 0, decision: DECISION_PAY },
+    });
+
+    val before = testing.getAccountBalance(bob.address);
+
+    val res2 = net.send(arbiter.address, arbitrate);
+    expect(res2).toHaveSuccessfulTx({ to: escrow.address });
+
+    val notice = res2.findTransaction({
+        from: escrow.address,
+        to: alice.address,
+    });
+    expect(notice).toBeNotNull();
+
+    val after = testing.getAccountBalance(bob.address);
+    expect(after).toBeGreater(before + grams("1") - grams("0.1"));
+}
+
+get fun `test dispute by recipient pass`() {
+    val (escrow, _, _, _treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    val res1 = sendDispute(escrow, bob);
+    expect(res1).toHaveSuccessfulTx({ to: escrow.address });
+}
+
+get fun `test stranger in dispute`() {
+    val (escrow, _, _, treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    val dispute = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   escrow.address,
+        body:   Dispute { deal_id: 0 },
+    });
+
+    val res1 = net.send(treasury.address, dispute);
+    expect(res1).toHaveFailedTx({exitCode: STRANGER_IN_DISPUTE,});
+}
+
+get fun `test dispute after deadline`() {
+    val (escrow, _, _, treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    invalidDeadlines<Dispute>( Dispute { deal_id: 0, }, escrow, alice, [ blockchain.now() + 3601, blockchain.now() + 36000 ], DEAL_FIRED );
+}
+
+get fun `test arbitrate by non arbiter`() {
+    val (escrow, _, _, treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    sendDispute(escrow, alice);
+
+    val arbitrate = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   escrow.address,
+        body:   Arbitrate { deal_id: 0, decision: DECISION_PAY },
+    });
+
+    val res2 = net.send(treasury.address, arbitrate);
+    expect(res2).toHaveFailedTx({ exitCode: NOT_ARBITER });
+}
+
+get fun `test arbitrate invalid decision`() {
+    val (escrow, _, arbiter, _treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    sendDispute(escrow, alice);
+
+    val arbitrate = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   escrow.address,
+        body:   Arbitrate { deal_id: 0, decision: 2 },
+    });
+
+    val res2 = net.send(arbiter.address, arbitrate);
+    expect(res2).toHaveFailedTx({ exitCode: INVALID_OPERATION });
+}
+
+get fun `test arbitrate refund pass`() {
+    val (escrow, _, arbiter, _treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    sendDispute(escrow, alice);
+
+    val arbitrate = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   escrow.address,
+        body:   Arbitrate { deal_id: 0, decision: DECISION_REFUND },
+    });
+
+    val before = testing.getAccountBalance(alice.address);
+
+    val res2 = net.send(arbiter.address, arbitrate);
+    expect(res2).toHaveSuccessfulTx({ to: escrow.address });
+
+    val notice = res2.findTransaction({
+        from: escrow.address,
+        to: bob.address,
+    });
+    expect(notice).toBeNotNull();
+
+    val after = testing.getAccountBalance(alice.address);
+    expect(after).toBeGreater(before + grams("1") - grams("0.1"));
+}
+
+get fun `test not active not refund confirms`() {
+    val (escrow, _, _, treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    checkVsDispute<RefundConfirm>( RefundConfirm { deal_id: 0, }, escrow, alice );
+}
+
+get fun `test dispute auto resolve by sender pass`() {
+    val (escrow, _, _, _treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    sendDispute(escrow, alice);
+
+    testing.setNow(blockchain.now() + 604_801);
+
+    val before = testing.getAccountBalance(alice.address);
+
+    val res1 = sendAutoResolve(escrow, alice);
+    expect(res1).toHaveSuccessfulTx({ to: escrow.address });
+
+    val after = testing.getAccountBalance(alice.address);
+    expect(after).toBeGreater(before + grams("1") - grams("0.1"));
+
+    val confirm = createMessage({
+        bounce: BounceMode.NoBounce,
+        value:  grams("0.05"),
+        dest:   escrow.address,
+        body:   EscrowConfirm { deal_id: 0 },
+    });
+
+    val res2 = net.send(alice.address, confirm);
+    expect(res2).toHaveFailedTx({exitCode: INVALID_DEAL_ID,});
+}
+
+get fun `test dispute auto resolve by recipient pass`() {
+    val (escrow, _, _, _treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    sendDispute(escrow, bob);
+
+    testing.setNow(blockchain.now() + 604_801);
+
+    val before = testing.getAccountBalance(alice.address);
+
+    val res1 = sendAutoResolve(escrow, bob);
+    expect(res1).toHaveSuccessfulTx({ to: escrow.address });
+
+    val after = testing.getAccountBalance(alice.address);
+    expect(after).toBeGreater(before + grams("1") - grams("0.1"));
+}
+
+get fun `test stranger auto resolve`() {
+    val (escrow, _, _, treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    sendDispute(escrow, alice);
+
+    val res1 = sendAutoResolve(escrow, treasury);
+    expect(res1).toHaveFailedTx({exitCode: STRANGER_IN_DISPUTE,});
+}
+
+get fun `test auto resolve on active deal`() {
+    val (escrow, _, _, treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    val res1 = sendAutoResolve(escrow, alice);
+    expect(res1).toHaveFailedTx({exitCode: INVALID_OPERATION,});
+}
+
+get fun `test auto resolve before dispute timeout`() {
+    val (escrow, _, _, treasury, alice, bob) = setupTest();
+
+    deploy( escrow, alice, bob );
+
+    sendDispute(escrow, alice);
+
+    testing.setNow(blockchain.now() + 3600);
+
+    val res1 = sendAutoResolve(escrow, alice);
+    expect(res1).toHaveFailedTx({exitCode: DISPUTE_TIMEOUT_LIVE,});
+}
+

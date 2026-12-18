@@ -154,14 +154,15 @@ fun Storage.handleRefundRequest(mutate self, op: RefundRequest, sender: address)
 
     assert( deal.recipient == sender || deal.sender == sender  ) throw NOT_RECIPIENT_IN_REQUEST;
     assert( deal.state == STATE_ACTIVE ) throw DEAL_IS_NOT_ACTIVE;
-    assert( deal.deadline > blockchain.now() ) throw DEAL_WAITS_CONFIRM;
+    assert( deal.deadline > blockchain.now() ) throw DEAL_FIRED;
 
     deal.state = STATE_REFUND_REQUESTED;
     deal.refund_spin = deal.recipient == sender;
     self.deals.set(op.deal_id, deal);
 
+    val otherSide = !deal.refund_spin ? deal.recipient : deal.sender;
     val claim = createMessage({
-        dest: deal.sender,
+        dest: otherSide,
         value: grams("0.005"),
         bounce: BounceMode.NoBounce,
         body: "Refund requested"
@@ -173,8 +174,9 @@ fun Storage.handleRefundConfirm(mutate self, op: RefundConfirm, sender: address)
 
     var deal = self.getDealOrThrow(op.deal_id);
 
-    assert( ( deal.refund_spin == false && deal.sender == sender ) || ( deal.refund_spin == true && deal.recipient == sender ) ) throw NOT_SENDER_IN_CONFIRM;
+    assert( deal.recipient == sender || deal.sender == sender ) throw NOT_SENDER_IN_CONFIRM;
     assert( deal.state == STATE_REFUND_REQUESTED ) throw DEAL_IS_NOT_ACTIVE;
+    assert( ( deal.refund_spin == true && deal.sender == sender ) || ( deal.refund_spin == false && deal.recipient == sender ) ) throw NOT_SENDER_IN_CONFIRM;
 
     self.fees_acc += deal.fee;
     self.deals.delete(op.deal_id);
